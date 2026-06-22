@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Water Treatment SCADA Lab</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1c2230;
+    --ink: #d7dde6; --ink-soft: #9aa6b4; --line: #2a3340;
+    --accent: #36c692; --accent-2: #4ea3ff; --warn: #e0a000; --alarm: #e5484d;
+    --mono: "SFMono-Regular","JetBrains Mono","Consolas","Liberation Mono",monospace;
+    --sans: "Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.68; font-size:17px; }
+  .wrap { max-width:780px; margin:0 auto; padding:0 22px 110px; }
+  header { border-bottom:1px solid var(--line); padding:60px 0 36px; }
+  .eyebrow { font-family:var(--mono); font-size:12px; letter-spacing:.16em; text-transform:uppercase; color:var(--accent); margin:0 0 14px; }
+  h1 { font-size:38px; line-height:1.12; margin:0 0 16px; letter-spacing:-.01em; }
+  .sub { font-size:18.5px; color:var(--ink-soft); margin:0; max-width:610px; }
+  .stack { font-family:var(--mono); font-size:13px; color:var(--ink-soft); margin-top:26px; }
+  .stack b { color:var(--accent); font-weight:500; }
+  h2 { font-size:25px; margin:50px 0 8px; letter-spacing:-.01em; }
+  h2 .n { font-family:var(--mono); font-size:14px; color:var(--accent); margin-right:12px; }
+  p { margin:13px 0; }
+  a { color:var(--accent-2); }
+  strong { color:#eef2f7; }
+  code { font-family:var(--mono); font-size:14px; background:var(--panel-2); padding:2px 6px; border-radius:4px; color:#e6edf3; }
+  .node { border:1px solid var(--line); border-radius:8px; padding:12px 15px; background:var(--panel); margin:10px 0; }
+  .node .name { font-weight:600; font-size:15px; }
+  .node .ip { font-family:var(--mono); font-size:12.5px; color:var(--accent); }
+  .node .role { font-size:13.5px; color:var(--ink-soft); margin-top:3px; }
+  .aside { color:var(--ink-soft); font-size:15px; border-left:2px solid var(--line); padding-left:16px; margin:18px 0; }
+  .callout { border:1px solid var(--line); border-left:3px solid var(--alarm); background:var(--panel); border-radius:8px; padding:14px 18px; margin:22px 0; font-size:15.5px; }
+  .next { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px 22px; margin:34px 0; }
+  .next a { display:block; font-size:16px; margin:8px 0; text-decoration:none; color:var(--ink); }
+  .next a:hover { color:var(--accent); }
+  .next a span { font-family:var(--mono); font-size:12px; color:var(--ink-soft); display:block; }
+  .footer { font-size:14px; color:var(--ink-soft); border-top:1px solid var(--line); padding-top:22px; margin-top:54px; }
+  @media (max-width:600px){ h1{font-size:30px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">OT / ICS Security Home Lab</p>
+  <h1>Water Treatment SCADA Lab</h1>
+  <p class="sub">A small industrial control system that monitors a simulated water tank, built to learn how SCADA works and how attacks against it are detected.</p>
+  <p class="stack"><b>OpenPLC v3</b> &nbsp;·&nbsp; <b>Ignition</b> &nbsp;·&nbsp; <b>Modbus TCP</b> &nbsp;·&nbsp; <b>Perspective HMI</b> &nbsp;·&nbsp; <b>Splunk</b> (detection phase)</p>
+</header>
+
+<h2><span class="n">01</span>The project</h2>
+<p>A real water treatment plant does not run on spreadsheets and someone turning valves by hand. It runs on a layered stack of industrial computers. Sensors in the field report water levels, a controller decides when to run a pump, an operator watches it all on a screen, and a database records the history so engineers can look back. That whole stack is SCADA, short for Supervisory Control and Data Acquisition.</p>
+<p>This lab rebuilds that stack with free and open tools, on virtual machines, on a single laptop. The plant is a simulated water tank that fills and drains. Everything above it, the controller, the operator screen, the historian, is real software talking over a real industrial protocol. The protocol it uses, Modbus TCP, runs in actual plants today. Nothing here is a mock-up of SCADA. It is SCADA, scaled down.</p>
+
+<h2><span class="n">02</span>The goal</h2>
+<p>The point is to understand OT security from the inside, because the moving parts of a control system make a lot more sense once you have wired them together yourself. A PLC, a Modbus link, an HMI, a historian: easy to read about, much clearer once they are running in front of you and breaking.</p>
+<p>The second goal is to have a target. Once the plant works, a friend attacks it and tries to tamper with the process while I work to detect the intrusion. Red versus blue on the same system. The detection side is the part this lab is really building toward.</p>
+
+<div class="callout">
+  In 2021 an attacker remotely accessed the operator screen at a water treatment plant in Oldsmar, Florida, and raised the level of sodium hydroxide in the drinking water by a factor of one hundred. An operator caught it on screen and reverted it. That incident is the model for the attack phase here, and this lab is a safe replica of what was targeted.
+</div>
+
+<h2><span class="n">03</span>The machines</h2>
+<p>Everything runs in VMware on an isolated Host-Only network, so the lab cannot reach the internet and the internet cannot reach it. The subnet is <code>192.168.10.0/24</code>.</p>
+
+<div class="node">
+  <div class="name">Ubuntu Server 24.04 <span class="ip">192.168.10.30</span></div>
+  <div class="role">The PLC. Runs OpenPLC v3, and Splunk for the detection phase.</div>
+</div>
+<div class="node">
+  <div class="name">Windows 11 <span class="ip">192.168.10.20</span></div>
+  <div class="role">The SCADA side. Runs Ignition (gateway, HMI, historian) and the OpenPLC Editor.</div>
+</div>
+<div class="node">
+  <div class="name">Kali Linux <span class="ip">192.168.10.40</span></div>
+  <div class="role">The attacker machine for the next phase.</div>
+</div>
+
+<p class="aside">Host-Only keeps the lab sealed off, which is correct for security work, but it also means the VMs have no internet. Installing software on Ubuntu means switching the adapter to NAT, installing, then switching back to Host-Only with the static <code>192.168.10.30</code>. Skipping that switch back is a common reason the VMs appear to stop talking to each other.</p>
+
+<div class="next">
+  <a href="DIAGRAMS.html">Diagrams<span>Purdue model, network, and the two data links</span></a>
+  <a href="BUILD.html">Build walkthrough<span>Step by step, with the failures and their causes</span></a>
+</div>
+
+<div class="footer">
+  Tools: VMware Workstation, OpenPLC v3, Ignition by Inductive Automation, Modbus TCP, Sysmon, Splunk, Kali Linux. The process is simulated. The protocols and the architecture are real.
+</div>
+
+</div>
+</body>
+</html>

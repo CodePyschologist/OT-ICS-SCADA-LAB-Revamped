@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Build walkthrough · Water Treatment SCADA Lab</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1c2230;
+    --ink: #d7dde6; --ink-soft: #9aa6b4; --line: #2a3340;
+    --accent: #36c692; --accent-2: #4ea3ff; --warn: #e0a000; --alarm: #e5484d;
+    --mono: "SFMono-Regular","JetBrains Mono","Consolas","Liberation Mono",monospace;
+    --sans: "Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); line-height:1.68; font-size:17px; }
+  .wrap { max-width:780px; margin:0 auto; padding:0 22px 110px; }
+  header { border-bottom:1px solid var(--line); padding:54px 0 30px; margin-bottom:10px; }
+  .back { font-family:var(--mono); font-size:12px; color:var(--accent-2); text-decoration:none; }
+  h1 { font-size:33px; margin:14px 0 10px; letter-spacing:-.01em; }
+  .sub { color:var(--ink-soft); font-size:17px; margin:0; max-width:600px; }
+  h2 { font-size:23px; margin:48px 0 6px; letter-spacing:-.01em; }
+  h2 .n { font-family:var(--mono); font-size:14px; color:var(--accent); margin-right:12px; }
+  h3 { font-size:18px; margin:30px 0 4px; }
+  p { margin:13px 0; }
+  a { color:var(--accent-2); }
+  strong { color:#eef2f7; }
+  code { font-family:var(--mono); font-size:14px; background:var(--panel-2); padding:2px 6px; border-radius:4px; color:#e6edf3; }
+  pre { background:#0a0d12; border:1px solid var(--line); border-radius:8px; padding:16px 18px; overflow-x:auto; font-family:var(--mono); font-size:13.5px; line-height:1.6; color:#cdd6e0; }
+  pre .c { color:#5d6b7a; } pre .p { color:var(--accent); }
+  .aside { color:var(--ink-soft); font-size:15px; border-left:2px solid var(--line); padding-left:16px; margin:18px 0; }
+  .warnline { border-left:2px solid var(--warn); }
+  table { width:100%; border-collapse:collapse; margin:20px 0; font-size:14.5px; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-family:var(--mono); font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-soft); background:var(--panel); }
+  td code { font-size:13px; }
+  @media (max-width:600px){ h1{font-size:28px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <a class="back" href="README.html">&larr; back to overview</a>
+  <h1>Build walkthrough</h1>
+  <p class="sub">The steps to get the working system up, and the failures that came with each. The <a href="DIAGRAMS.html">diagrams</a> cover the layout if you want that first.</p>
+</header>
+
+<h2><span class="n">01</span>Install the PLC</h2>
+<p>OpenPLC v3 builds from source and installs itself as a service with a built-in web interface, which is the reason to pick it over v4. On the Ubuntu machine:</p>
+<pre><span class="c"># git is usually already present</span>
+<span class="p">$</span> sudo apt-get update
+<span class="p">$</span> sudo apt-get install -y git
+<span class="p">$</span> cd ~
+<span class="p">$</span> git clone https://github.com/thiagoralves/OpenPLC_v3.git
+<span class="p">$</span> cd OpenPLC_v3
+<span class="p">$</span> ./install.sh linux</pre>
+<p>The build compiles everything and can take close to an hour on a VM. It should run uninterrupted. When it finishes, the runtime starts on its own and serves a web page on port <code>8080</code>.</p>
+<p class="aside warnline">The v3 repo is marked End of Life and points to v4. For a lab that is fine, and v3 is the better choice here. Its web interface lets you see and run the controller directly. v4 is headless, configured through files and an API, and fails in ways that are hard to observe. For a first build, being able to watch the controller's state is worth more than the newer architecture.</p>
+
+<h2><span class="n">02</span>Open the web interface</h2>
+<p>From the Windows machine's browser, go to <code>http://192.168.10.30:8080</code> and log in with <code>openplc</code> / <code>openplc</code>. That password would be changed in any real setting. In a sealed lab it stays, and the fact that ICS gear ships with weak defaults is itself part of the subject.</p>
+
+<h2><span class="n">03</span>Write and upload the program</h2>
+<p>In the OpenPLC Editor, the tank is a short Structured Text program: a level value that rises while the pump is off and falls while it runs, oscillating between roughly twenty and ninety percent. The Editor's "Generate program for OpenPLC Runtime" option produces a <code>.st</code> file. Under <strong>Programs</strong> in the web interface, that file uploads and the runtime compiles it. This upload through the web page is the step v4 made difficult, where the program would compile but never actually transfer to the runtime.</p>
+
+<h2><span class="n">04</span>Turn on Modbus and run</h2>
+<p>Under <strong>Settings</strong>, enable the Modbus server. This is the switch that makes the PLC listen on port <code>502</code> for Ignition. Then press <strong>Start PLC</strong>. Confirm it from the Ubuntu terminal:</p>
+<pre><span class="p">$</span> sudo ss -tlnp | grep -E ':(502|8080)'</pre>
+<p>The result should show <code>LISTEN</code> on both <code>0.0.0.0:8080</code> and <code>0.0.0.0:502</code>. A missing 502 means the Modbus server is off or the program is not running. Checking the socket at the OS level is more reliable than the UI, which can report success while nothing is actually listening.</p>
+
+<h2><span class="n">05</span>Connect Ignition to the PLC</h2>
+<p>In the Ignition Gateway, add a device under <strong>Config, Device Connections</strong>: Modbus TCP, hostname <code>192.168.10.30</code>, port <code>502</code>, Unit/Slave ID <code>1</code>. Once it shows Connected, create OPC tags mapped to the PLC's registers. The offset matters: the program's <code>%QW0</code> appears at holding register HR1, not HR0, because Modbus counts from one. One tag for the tank level is enough to start.</p>
+
+<h2><span class="n">06</span>Build the screen</h2>
+<p>In the Ignition Designer, open the Perspective project, create a View, drop a Cylindrical Tank on it, and bind its <code>value</code> property to the tank-level tag. Then create a Page and set that View as its Primary View, or the browser has nothing to draw. The page loads at <code>localhost:8088/data/perspective/client/WaterTreatment</code> and the tank tracks the live value.</p>
+<p class="aside">"View Not Found" in the browser means the Page exists but no View is bound to it, or the View is empty. Bind a View as the Page's Primary View, put at least one component on it, and hard refresh. This is a configuration issue, not a network one.</p>
+
+<h2><span class="n">07</span>Add the historian</h2>
+<p>History requires a real tag, not just a screen expression. On the tank-level tag, enable History and choose a storage provider; Ignition's built-in historian works for a lab. Then drop a Time Series Chart on the HMI and point it at that tag's history. The live tank and the recorded trend together are what a plant operator actually relies on.</p>
+
+<h2><span class="n">08</span>What broke, and why</h2>
+<p>The steps above are clean. Getting through them was not. The failures are worth keeping, because understanding why a control system fails quietly is most of the work in OT security.</p>
+
+<table>
+  <thead><tr><th>Symptom</th><th>Cause</th></tr></thead>
+  <tbody>
+    <tr><td>"Connected" on port 8443 or 8543, but the HMI was blank</td><td>Those are HTTPS ports, not Modbus. Ignition's Modbus driver was aimed at a web port, so the connection looked alive but no register data could decode. Open port, wrong protocol.</td></tr>
+    <tr><td>PLC stuck in ERROR with a watchdog warning</td><td>The program had crashed, and on v4 it was never actually uploaded to the runtime, only compiled. A controller with no running program serves nothing.</td></tr>
+    <tr><td>Port 502 refused to listen even after being enabled</td><td>Ports below 1024 are privileged on Linux. A non-root process cannot bind them, so the Modbus server failed silently. v3's service runs with enough privilege to bind 502. A non-privileged port like 1502 is the fallback if it ever resists.</td></tr>
+    <tr><td>Nothing between the VMs worked after a reboot</td><td>One machine was left on NAT, so the two VMs sat on different subnets and could not see each other. <code>ip a</code> is the first thing to check before anything else.</td></tr>
+    <tr><td>Editing a config file changed nothing</td><td>A mistyped path opened an empty file and saved the change into a file that did not exist. An editor that opens blank or reports a missing directory has the wrong path. Tab completion and <code>find</code> avoid it.</td></tr>
+  </tbody>
+</table>
+
+<p>The common thread is the v4 versus v3 decision. v4 hides its state behind files and an API, so a failure leaves nothing to look at. v3 puts the controller on a web page with the program, the run state, and the Modbus toggle all visible. The switch turned an all-night problem into a short sequence of clicks. For learning, an observable system beats a newer one that cannot be watched.</p>
+
+<h2><span class="n">09</span>Next phase</h2>
+<p>With the plant working, the lab becomes a range. From the Kali box, the attacker sends unauthorized Modbus writes to the PLC on port 502, forcing the tank level or pump to a value the operator never set. Modbus has no authentication, so the protocol accepts the malicious write without complaint, which is the point of the exercise. Defense is detection: Sysmon and Splunk on the Ubuntu host, with an alert that fires on a Modbus connection from <code>192.168.10.40</code> or on register writes that did not originate from Ignition. Catching that write, and documenting the investigation, is the next deliverable.</p>
+
+</div>
+</body>
+</html>
